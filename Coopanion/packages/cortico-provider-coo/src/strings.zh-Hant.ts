@@ -6,7 +6,8 @@ export const cooText: Partial<typeof en> = {
   protocol: '協定',
   protocolHint: '留空時，列出的服務使用它自己的協定，其他位址使用 responses。responses：POST <位址>/responses；chat：POST <位址>/chat/completions；anthropic：Messages API，位址填寫 /v1 之前的部分；gemini：Gemini API，位址填寫 /models 之前的部分。',
   badProtocol: (protocols: string) => `協定只能是 ${protocols}`,
-  httpRemote: "遠端位址只能用 https:http 不加密，API Key 和對話會以明文傳輸。本機和區域網路的位址可以用 http。",
+  allowHttp: "僅允許此位址使用明文 HTTP",
+  httpRemote: "請使用 https 或確認此位址可使用明文 HTTP。API 金鑰和對話內容可能遭到攔截或竄改。",
   chatgpt: {
     panel: 'ChatGPT 帳號',
     description: '以 ChatGPT 帳號登入，請求計入該帳號的 ChatGPT 方案用量。',

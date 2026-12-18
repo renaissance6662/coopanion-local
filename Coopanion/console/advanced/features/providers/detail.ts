@@ -11,6 +11,9 @@ import type { Disposable } from 'cortico/web/shared/client-panel.ts';
 import { S } from './strings.ts';
 import { CHATGPT_TEXT, accountRow, signOutBeforeDelete } from '../../../features/chatgpt/index.ts';
 import { CHATGPT_MODULE } from 'cortico-provider-coo/src/vendors.ts';
+import { LANGUAGE } from '../../../base/language.ts';
+import { plainRemote } from 'cortico-provider-coo/src/address.ts';
+import { cooText } from 'cortico-provider-coo/src/strings.ts';
 import { SIGN_IN_PANEL } from 'cortico-provider-coo/src/connect.ts';
 
 export interface DetailController { dispose(): void; }
@@ -117,9 +120,38 @@ export async function mountDetail(options: Options): Promise<DetailController> {
   };
   function endpointBlock(box: HTMLElement, section: Section) {
     const body = block(box, section, true);
-    field(body, 'baseUrl', S.url, editing.entry.baseUrl, value => { editing.entry.baseUrl = value; }, value => {
+    const consent = ui.h('div', 'connection-field');
+    const allow = ui.h('input');
+    const needsConsent = () => editing.entry.kind === 'coo' && plainRemote(editing.entry.baseUrl);
+    field(body, 'baseUrl', S.url, editing.entry.baseUrl, value => {
+      // Editing even the path revokes the previous decision for tests, model discovery and save.
+      editing.entry.baseUrl = value;
+      if (editing.entry.kind === 'coo') {
+        delete editing.entry.options?.confirmedHttpUrl;
+        allow.checked = false;
+        consent.hidden = !needsConsent();
+      }
+    }, value => {
       try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? null : S.required; } catch { return S.required; }
     });
+    if (editing.entry.kind === 'coo') {
+      const text = cooText(LANGUAGE);
+      allow.type = 'checkbox';
+      allow.checked = needsConsent() && editing.entry.options?.confirmedHttpUrl === editing.entry.baseUrl;
+      allow.setAttribute('aria-label', text.allowHttp);
+      allow.classList.add('connection-switch');
+      allow.setAttribute('role', 'switch');
+      allow.addEventListener('change', () => {
+        if (allow.checked && needsConsent()) (editing.entry.options ??= {}).confirmedHttpUrl = editing.entry.baseUrl;
+        else delete editing.entry.options?.confirmedHttpUrl;
+        change();
+      }, opts);
+      const toggle = ui.field(text.allowHttp, allow);
+      toggle.classList.add('connection-toggle');
+      consent.hidden = !needsConsent();
+      consent.append(toggle, ui.h('p', 'field-error', text.httpRemote));
+      body.append(consent);
+    }
     // a ChatGPT plan's endpoint is signed in (its own section) instead of taking a key
     if (editing.entry.kind !== CHATGPT_MODULE) {
       const key = field(body, 'key', S.key, editing.secretValue, value => { editing.secretValue = value; }, undefined, 'password');

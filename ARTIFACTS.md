@@ -1,6 +1,6 @@
 # 文件与缓存清单（含可删说明）
 
-根目录：`/Users/liuqingyang/Documents/Trae-CN/temp_20261218_01/coopanion-local`
+根目录：本仓库克隆到的目录，下文记作 `/path/to/coopanion-local`
 
 ## 最终交付物（保留）
 
@@ -48,12 +48,12 @@
 
 ## 项目外文件（需要你确认/手动清理）
 
-1. **`/Users/liuqingyang/Library/Application Support/Coopanion`**
+1. **`~/Library/Application Support/Coopanion`**
    - 来源：第一次冒烟测试（13:35）在发现 `CORTICO_COMPANION_DATA` 之前，Electron 默认把隔离测试数据写到了这里。目录是本次测试新建的（所有内容时间戳均为 13:35，只含测试生成的 `local-proxy` 占位配置、空对话/运行日志与 Chromium 缓存，没有你的 API Key 或真实聊天内容）。
    - 是否可删：**可删，建议删**。后续冒烟都已改用项目内 `.tmp/smoke-data`。
    - 由于工具对真实用户数据目录的保护限制，我无法代你删除；请确认后自行执行：
      ```bash
-     rm -rf "/Users/liuqingyang/Library/Application Support/Coopanion"
+     rm -rf "$HOME/Library/Application Support/Coopanion"
      ```
    - 如果你之前确实装过原版 Coopanion 并保留过配置，请不要删，改为只删除其中 `home/providers/local-proxy` 和 `home/companion/config.json` 等测试生成项。
 
@@ -88,7 +88,7 @@
 如果只是使用、不再重打包，想进一步释放空间，可以删除：
 
 ```bash
-cd /Users/liuqingyang/Documents/Trae-CN/temp_20261218_01/coopanion-local
+cd /path/to/coopanion-local
 rm -rf .cache Coopanion/node_modules Coopanion/build
 ```
 

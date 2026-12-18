@@ -40,7 +40,7 @@ coopanion-local/
 ### 1. 配置并启动本地 API 代理
 
 ```bash
-cd /Users/liuqingyang/Documents/Trae-CN/temp_20261218_01/coopanion-local
+cd /path/to/coopanion-local
 cp api-proxy/config.example.json api-proxy/config.json
 # 编辑 api-proxy/config.json，至少填好：
 #   upstreamBaseUrl: 上游服务地址，例如 https://api.deepseek.com/v1
@@ -81,7 +81,7 @@ cp api-proxy/config.example.json api-proxy/config.json
 > 首次运行前建议先删掉之前冒烟测试留下的数据目录（详见 `ARTIFACTS.md` 的「项目外文件」），避免读到测试配置：
 >
 > ```bash
-> rm -rf "/Users/liuqingyang/Library/Application Support/Coopanion"
+> rm -rf "$HOME/Library/Application Support/Coopanion"
 > ```
 >
 > 如果你在该目录已有真实 Coopanion 数据，请不要执行这条删除命令。
@@ -102,7 +102,7 @@ cp api-proxy/config.example.json api-proxy/config.json
 ## 重新构建
 
 ```bash
-ROOT=/Users/liuqingyang/Documents/Trae-CN/temp_20261218_01/coopanion-local
+ROOT=/path/to/coopanion-local
 export PATH="$ROOT/.tools/fnm/node-versions/v22.24.0/installation/bin:$PATH"
 export COREPACK_HOME="$ROOT/.cache/corepack"
 export npm_config_cache="$ROOT/.cache/npm"

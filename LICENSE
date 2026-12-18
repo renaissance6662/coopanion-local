@@ -1,3 +1,18 @@
+This repository contains code under more than one license.
+
+- Coopanion/ (except Coopanion/vendor/cortico/) is a modified version of Coopanion
+  (https://github.com/Pal-AI-Lab/Coopanion) and is licensed under the GNU Affero General
+  Public License, version 3 or later, with the additional permission stated in
+  Coopanion/LICENSE. The character textures under
+  Coopanion/packages/cortico-world-desktop-pet/web/whale/ and web/kitten/ are not covered by
+  that license; see Coopanion/packages/cortico-world-desktop-pet/THIRD_PARTY_NOTICES.md.
+- Coopanion/vendor/cortico/ is Cortico (https://github.com/Pal-AI-Lab/Cortico), licensed
+  under the MIT License in Coopanion/vendor/cortico/LICENSE.
+- Everything else (api-proxy/, scripts/, and the top-level documents) is licensed under the
+  MIT License below.
+
+--------------------------------------------------------------------------------
+
 MIT License
 
 Copyright (c) 2026 renaissance6662

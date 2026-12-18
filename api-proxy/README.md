@@ -88,7 +88,7 @@ OpenRouter：
 需要 Node.js 22 或更新版本。项目内自带的 Node 22：
 
 ```bash
-export PATH="/Users/liuqingyang/Documents/Trae-CN/temp_20261218_01/coopanion-local/.tools/fnm/node-versions/v22.24.0/installation/bin:$PATH"
+export PATH="/path/to/coopanion-local/.tools/fnm/node-versions/v22.24.0/installation/bin:$PATH"
 cd api-proxy
 npm start
 # 或直接：node server.mjs
@@ -133,7 +133,7 @@ curl http://127.0.0.1:8787/health
 ## 测试
 
 ```bash
-export PATH="/Users/liuqingyang/Documents/Trae-CN/temp_20261218_01/coopanion-local/.tools/fnm/node-versions/v22.24.0/installation/bin:$PATH"
+export PATH="/path/to/coopanion-local/.tools/fnm/node-versions/v22.24.0/installation/bin:$PATH"
 cd api-proxy
 npm test
 # 或：node --test test/*.test.mjs

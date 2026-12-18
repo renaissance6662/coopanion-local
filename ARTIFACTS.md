@@ -27,8 +27,8 @@
 | --- | --- | --- | --- |
 | `Coopanion/node_modules` | 620 MB | 运行/构建依赖 | 做完后**可删**，删后需 `pnpm install` 才能再构建/从源码启动 |
 | `Coopanion/build` | 185 MB | stage 后的 Core/设置窗口/面板资源（启动源码/构建时需要） | 可删，运行 `pnpm run build:cortico` 重新生成 |
-| `Coopanion/vendor/cortico` | 14 MB | Cortico 子模块（含本次离线汇率/版本检查修改） | 保留 |
-| `Coopanion/src` 等源码 | 其余 | 修改后的 Coopanion 源码（详见 `git -C Coopanion status`） | 保留 |
+| `Coopanion/vendor/cortico` | 14 MB | Cortico 源码（原为子模块，现作为普通文件纳入本仓库；含本次离线汇率/版本检查修改） | 保留 |
+| `Coopanion/src` 等源码 | 其余 | 修改后的 Coopanion 源码（相对上游的改动见下方「本次修改的源码文件」） | 保留 |
 
 ## 项目内工具与缓存
 
@@ -68,16 +68,20 @@
 4. **`/tmp`**
    - 子任务的冒烟临时文件已由其自行删除；本次项目内测试全部使用项目下 `.tmp/` 并已清理。未发现其他 `/tmp` 残留。
 
-## 本次修改的源码文件（Coopanion 仓库内）
+## 本次修改的源码文件（相对上游 Coopanion `721c1e2`）
 
-`git -C Coopanion status --short` 摘要：
+路径相对 `Coopanion/`：
 
 - 修改：`app/main.cjs`、`app/settings-preload.cjs`、`console/advanced/console-pages/host.ts`、`console/advanced/features/providers/index.ts`、`console/features/home/index.ts`、`console/features/pet/index.ts`、`console/features/release.ts`、`console/index.ts`、`core/companion.ts`、`core/i18n/*.ts`（11 个语言文件，停用的 `autoUpdate`/`telemetry` 文案已注释）、`core/guide.ts`、`core/persona.ts`、`core/seed.ts`、`electron-builder.yml`、`packages/cortico-world-desktop-pet/host/electron-main.cjs`、`packages/cortico-world-desktop-pet/src/config.ts`、`packages/cortico-world-desktop-pet/src/definition.ts`、`packages/cortico-world-desktop-pet/src/world.ts`、`packages/cortico-world-desktop-pet/web/pet-app.js`、`packages/cortico-world-desktop-pet/tests/world.test.ts`、`vendor/cortico/src/core/usage-rates.ts`、`vendor/cortico/src/web/framework-release.ts`
 - 新增：`scripts/after-pack.cjs`（打包后移除 Info.plist 权限描述）
 - 删除：`app/updater.cjs`、`core/telemetry.ts`、`core/update-settings.ts`、`telemetry-server/*`、`packages/cortico-world-desktop-pet/web/mic.js`、8 个对应旧功能的上游测试文件（`console-cua`、`console-release`、`console-voice`、`pet-mic`、`telemetry-shutdown`、`telemetry`、`update-settings`、`updater`）
 - 新增项目文件：`api-proxy/`（全部）、`scripts/self-check.mjs`、`README.md`、`ARTIFACTS.md`
 
-无 git commit/push（未要求）。
+## Git 仓库
+
+- 本目录是 git 仓库，远端为 `https://github.com/renaissance6662/coopanion-local`（`master`），仓库内提交身份为 `renaissance6662 <renaissance6662@users.noreply.github.com>`。`.cache/`、`.tools/`、`dist/`、`node_modules`、`build/`、`api-proxy/config.json` 已忽略。
+- `Coopanion/` 与 `Coopanion/vendor/cortico` 作为普通文件纳入本仓库，不再是独立仓库或子模块。
+- 上游 git 数据备份在 `~/coopanion-upstream-git-backup/`：`Coopanion.git`（原 `Coopanion/.git`，含 cortico 子模块数据）、`cortico/dot-git-file`（原 `Coopanion/vendor/cortico/.git`）、`Coopanion.gitmodules`。需要和上游对比或合并时，把它们放回原位置即可恢复。
 
 ## 建议的最终清理（可选）
 

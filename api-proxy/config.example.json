@@ -4,6 +4,7 @@
   "upstreamBaseUrl": "https://api.deepseek.com",
   "upstreamApiKey": "sk-REPLACE_WITH_YOUR_KEY",
   "upstreamModel": "deepseek-chat",
+  "upstreamWebSearch": false,
   "localToken": "",
   "requestTimeoutMs": 30000,
   "upstreamTimeoutMs": 120000,

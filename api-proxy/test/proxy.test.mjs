@@ -13,6 +13,9 @@ import {
   normalizeConfig,
   readConfigFile,
   resolveUpstreamUrl,
+  webSearchHint,
+  fillMissingReasoning,
+  PLACEHOLDER_REASONING,
   DEFAULTS,
 } from '../server.mjs';
 
@@ -758,4 +761,70 @@ test('request log: one line per request with model, stream, status and duration;
       assert.ok(!line.includes(secret), `log line must not contain ${secret}`);
     }
   }
+});
+
+test('upstreamWebSearch: declares deepseek_web_search once, drops web_search_options, adds the system hint; off by default', async (t) => {
+  const received = [];
+  const mock = await startMock(async (req, res) => {
+    received.push({ url: req.url, body: JSON.parse(await collectBody(req)) });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{}');
+  });
+  t.after(() => mock.close());
+  const lines = [];
+  const on = await startProxy({ upstreamBaseUrl: mock.url, upstreamWebSearch: true }, { log: (line) => lines.push(line) });
+  t.after(() => on.close());
+  const off = await startProxy({ upstreamBaseUrl: mock.url });
+  t.after(() => off.close());
+  const functionTool = { type: 'function', function: { name: 'say', parameters: { type: 'object', properties: {} } } };
+  const post = (proxy, body, route = '/v1/chat/completions') => request(`${proxy.url}${route}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  await post(on, { model: 'm', tools: [functionTool], web_search_options: {}, messages: [{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'weather?' }] });
+  await post(on, { model: 'm', tools: [{ type: 'deepseek_web_search' }], messages: [{ role: 'user', content: 'hi' }] });
+  await post(on, { model: 'm', input: 'hi' }, '/v1/responses');
+  await post(off, { model: 'm', tools: [functionTool], messages: [{ role: 'user', content: 'hi' }] });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const [mixed, alreadyDeclared, otherRoute, disabled] = received.map((hit) => hit.body);
+  assert.deepEqual(mixed.tools, [functionTool, { type: 'deepseek_web_search' }]);
+  assert.equal('web_search_options' in mixed, false);
+  assert.equal(mixed.messages.length, 2);
+  assert.equal(mixed.messages[0].content, `Be brief.\n\n${webSearchHint()}`);
+  assert.deepEqual(alreadyDeclared.tools, [{ type: 'deepseek_web_search' }], 'declared only once');
+  assert.deepEqual(alreadyDeclared.messages[0], { role: 'system', content: webSearchHint() }, 'system message added when missing');
+  assert.deepEqual(otherRoute, { model: 'm', input: 'hi' }, 'only chat completions is changed');
+  assert.deepEqual(disabled.tools, [functionTool], 'off by default');
+  assert.match(lines[0], /websearch=on/);
+});
+
+test('upstreamWebSearch config: env and file values parse as booleans; invalid values throw', () => {
+  assert.equal(mergeConfig({ env: { UPSTREAM_WEB_SEARCH: 'true' } }).upstreamWebSearch, true);
+  assert.equal(mergeConfig({ fileConfig: { upstreamWebSearch: true }, env: { UPSTREAM_WEB_SEARCH: '0' } }).upstreamWebSearch, false);
+  assert.equal(mergeConfig({}).upstreamWebSearch, DEFAULTS.upstreamWebSearch);
+  assert.throws(() => normalizeConfig({ upstreamWebSearch: 'yes' }), /upstreamWebSearch/);
+});
+
+test('fillMissingReasoning: placeholder only for tool-calling assistant messages without reasoning, only with thinking on', () => {
+  const call = [{ id: 'c1', type: 'function', function: { name: 'say', arguments: '{}' } }];
+  const body = {
+    reasoning_effort: 'low',
+    messages: [
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: '', tool_calls: call },
+      { role: 'tool', tool_call_id: 'c1', content: 'ok' },
+      { role: 'assistant', content: '', tool_calls: call, reasoning_content: 'kept' },
+      { role: 'assistant', content: 'plain text' },
+    ],
+  };
+  assert.equal(fillMissingReasoning(body), 1);
+  assert.equal(body.messages[1].reasoning_content, PLACEHOLDER_REASONING);
+  assert.equal(body.messages[3].reasoning_content, 'kept');
+  assert.equal('reasoning_content' in body.messages[4], false);
+  const off = { reasoning_effort: 'none', messages: [{ role: 'assistant', tool_calls: call }] };
+  assert.equal(fillMissingReasoning(off), 0);
+  assert.equal('reasoning_content' in off.messages[0], false);
 });

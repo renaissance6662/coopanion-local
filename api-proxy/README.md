@@ -34,12 +34,13 @@ cp api-proxy/config.example.json api-proxy/config.json
 | `upstreamBaseUrl` | `""` | 上游地址，带不带 `/v1` 都可以，见下方表格 |
 | `upstreamApiKey` | `""` | 上游 API Key，转发时注入为 `Authorization: Bearer <key>` |
 | `upstreamModel` | `""` | 可选。设置后会把请求体 JSON 里的 `model` 强制替换为这个模型名；留空则使用 Coopanion 发来的模型名 |
+| `upstreamWebSearch` | `false` | 可选，仅用于 DeepSeek（模型需为 `deepseek-flash`）。为 `true` 时，每个 `POST /v1/chat/completions` 请求会在 `tools` 中加入 `deepseek_web_search`（已声明则不重复）、去掉 `web_search_options`，并在开头的 system 消息末尾追加一句提示（说明可以联网搜索、实时信息先搜索、当天日期；没有 system 消息时新增一条）。是否搜索由模型决定，搜索本身不计费，只按 token 计费，有搜索的回答会慢几秒到十几秒。见 [DeepSeek 联网工具](https://api-docs.deepseek.com/zh-cn/guides/web_tools/) |
 | `localToken` | `""` | 可选。设置后 `/v1/...` 请求必须带 `Authorization: Bearer <localToken>`；`/health` 不校验 |
 | `requestTimeoutMs` | `30000` | 读取客户端请求体的超时，超时返回 408 |
 | `upstreamTimeoutMs` | `120000` | 上游无响应超时，超时返回 504 |
 | `maxBodyBytes` | `67108864` (64MB) | 请求体大小上限，超限返回 413 |
 
-环境变量：`LOCAL_API_PORT`、`UPSTREAM_BASE_URL`、`UPSTREAM_API_KEY`、`LOCAL_API_TOKEN`、`UPSTREAM_MODEL`，以及可选的 `LOCAL_API_HOST`、`LOCAL_REQUEST_TIMEOUT_MS`、`UPSTREAM_TIMEOUT_MS`、`MAX_BODY_BYTES`。
+环境变量：`LOCAL_API_PORT`、`UPSTREAM_BASE_URL`、`UPSTREAM_API_KEY`、`LOCAL_API_TOKEN`、`UPSTREAM_MODEL`、`UPSTREAM_WEB_SEARCH`（`true`/`false`），以及可选的 `LOCAL_API_HOST`、`LOCAL_REQUEST_TIMEOUT_MS`、`UPSTREAM_TIMEOUT_MS`、`MAX_BODY_BYTES`。
 
 ### 常见上游配置示例
 
@@ -102,14 +103,14 @@ UPSTREAM_BASE_URL="https://api.deepseek.com" UPSTREAM_API_KEY="sk-..." LOCAL_API
 启动日志示例：
 
 ```
-[api-proxy] listening on http://127.0.0.1:8787 (upstream configured: yes)
+[api-proxy] listening on http://127.0.0.1:8787 (upstream configured: yes, web search: on)
 ```
 
 之后每个 `/v1/*` 请求结束时打印一行（`/health` 不打印）：
 ```
-[api-proxy] 2026-12-18 14:36:12 POST /v1/chat/completions -> api.deepseek.com model=deepseek-chat stream=true status=200 738ms ok
+[api-proxy] 2026-12-18 14:36:12 POST /v1/chat/completions -> api.deepseek.com model=deepseek-chat stream=true websearch=on status=200 738ms ok
 ```
-字段依次为：开始时间、方法与路径、上游主机、实际发给上游的模型、是否流式、返回给 Coopanion 的状态码、耗时、结果（`ok` 为完整返回，`aborted` 为连接中途断开）。上游连接失败时追加 `error=<错误码>`。请求在转发前就被拒绝（如 400、401、413）时没有上游主机和模型字段。
+字段依次为：开始时间、方法与路径、上游主机、实际发给上游的模型、是否流式、是否开启联网搜索（仅开启时出现 `websearch=on`）、返回给 Coopanion 的状态码、耗时、结果（`ok` 为完整返回，`aborted` 为连接中途断开）。上游连接失败时追加 `error=<错误码>`。请求在转发前就被拒绝（如 400、401、413）时没有上游主机和模型字段。
 
 健康检查：
 

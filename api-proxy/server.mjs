@@ -25,6 +25,7 @@ export const DEFAULTS = Object.freeze({
   upstreamBaseUrl: '',
   upstreamApiKey: '',
   upstreamModel: '',
+  upstreamWebSearch: false,
   localToken: '',
   requestTimeoutMs: 30000,
   upstreamTimeoutMs: 120000,
@@ -61,6 +62,14 @@ function valueOrDefault(value, fallback) {
 
 function stringOrDefault(value, fallback) {
   return String(valueOrDefault(value, fallback));
+}
+
+function parseBoolean(value, name) {
+  if (typeof value === 'boolean') return value;
+  const text = String(value).trim().toLowerCase();
+  if (text === 'true' || text === '1') return true;
+  if (text === 'false' || text === '0' || text === '') return false;
+  throw new Error(`Invalid ${name}: expected true or false, got ${JSON.stringify(value)}`);
 }
 
 function parsePositiveInt(value, name) {
@@ -132,6 +141,7 @@ export function normalizeConfig(raw = {}) {
     upstreamBaseUrl,
     upstreamApiKey: stringOrDefault(raw.upstreamApiKey, DEFAULTS.upstreamApiKey).trim(),
     upstreamModel: stringOrDefault(raw.upstreamModel, DEFAULTS.upstreamModel).trim(),
+    upstreamWebSearch: parseBoolean(valueOrDefault(raw.upstreamWebSearch, DEFAULTS.upstreamWebSearch), 'upstreamWebSearch'),
     localToken: stringOrDefault(raw.localToken, DEFAULTS.localToken).trim(),
     requestTimeoutMs: parsePositiveInt(valueOrDefault(raw.requestTimeoutMs, DEFAULTS.requestTimeoutMs), 'requestTimeoutMs'),
     upstreamTimeoutMs: parsePositiveInt(valueOrDefault(raw.upstreamTimeoutMs, DEFAULTS.upstreamTimeoutMs), 'upstreamTimeoutMs'),
@@ -172,6 +182,7 @@ export function mergeConfig({ fileConfig = {}, env = {} } = {}) {
     upstreamBaseUrl: firstPresent(env.UPSTREAM_BASE_URL, fileConfig.upstreamBaseUrl, DEFAULTS.upstreamBaseUrl),
     upstreamApiKey: firstPresent(env.UPSTREAM_API_KEY, fileConfig.upstreamApiKey, DEFAULTS.upstreamApiKey),
     upstreamModel: firstPresent(env.UPSTREAM_MODEL, fileConfig.upstreamModel, DEFAULTS.upstreamModel),
+    upstreamWebSearch: firstPresent(env.UPSTREAM_WEB_SEARCH, fileConfig.upstreamWebSearch, DEFAULTS.upstreamWebSearch),
     localToken: firstPresent(env.LOCAL_API_TOKEN, fileConfig.localToken, DEFAULTS.localToken),
     requestTimeoutMs: firstPresent(env.LOCAL_REQUEST_TIMEOUT_MS, fileConfig.requestTimeoutMs, DEFAULTS.requestTimeoutMs),
     upstreamTimeoutMs: firstPresent(env.UPSTREAM_TIMEOUT_MS, fileConfig.upstreamTimeoutMs, DEFAULTS.upstreamTimeoutMs),
@@ -345,6 +356,65 @@ function readRequestBody(req, { maxBytes, timeoutMs }) {
   });
 }
 
+export const WEB_SEARCH_TOOL_TYPE = 'deepseek_web_search';
+
+/** System hint added when web search is on; the model otherwise rarely searches while it also has function tools. */
+export function webSearchHint(now = new Date()) {
+  return `You can search the web (${WEB_SEARCH_TOOL_TYPE}). For weather, news, prices or anything else that changes over time, search before answering. Today is ${now.toLocaleDateString('sv-SE')}.`;
+}
+
+/**
+ * Turn on DeepSeek's server-side web search for one chat completions body (mutates `body`):
+ * declares the tool once, drops `web_search_options` (rejected alongside it) and appends the hint
+ * to the leading system message, or adds one.
+ */
+export function addWebSearch(body, now = new Date()) {
+  const tools = Array.isArray(body.tools) ? body.tools : [];
+  if (!tools.some((tool) => tool && tool.type === WEB_SEARCH_TOOL_TYPE)) tools.push({ type: WEB_SEARCH_TOOL_TYPE });
+  body.tools = tools;
+  delete body.web_search_options;
+  const hint = webSearchHint(now);
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  const first = messages[0];
+  if (first && first.role === 'system' && typeof first.content === 'string') {
+    first.content = `${first.content}\n\n${hint}`;
+  } else if (first && first.role === 'system' && Array.isArray(first.content)) {
+    first.content.push({ type: 'text', text: hint });
+  } else {
+    messages.unshift({ role: 'system', content: hint });
+  }
+  body.messages = messages;
+  return body;
+}
+
+/** Coopanion's placeholder reasoning (`SYNTHETIC_REASONING_TEXT` in Cortico). */
+export const PLACEHOLDER_REASONING = '-';
+
+/**
+ * DeepSeek in thinking mode rejects history whose tool-calling assistant messages carry no
+ * `reasoning_content`. Coopanion fills a placeholder only for an endpoint it recognizes as DeepSeek by
+ * base URL, which this proxy hides, so the proxy fills it instead (mutates `body`; returns the count).
+ */
+export function fillMissingReasoning(body) {
+  if (!Array.isArray(body.messages) || body.reasoning_effort === undefined || body.reasoning_effort === 'none') return 0;
+  let filled = 0;
+  for (const message of body.messages) {
+    if (message && message.role === 'assistant' && Array.isArray(message.tool_calls) && message.tool_calls.length > 0 && !message.reasoning_content) {
+      message.reasoning_content = PLACEHOLDER_REASONING;
+      filled += 1;
+    }
+  }
+  return filled;
+}
+
+function isDeepSeekUpstream(upstreamBaseUrl) {
+  try {
+    return new URL(upstreamBaseUrl).hostname === 'api.deepseek.com';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * One line per finished request: time, method, path, upstream host, model, stream flag, status,
  * duration and outcome. Never includes headers, keys or request/response bodies.
@@ -357,6 +427,8 @@ export function formatRequestLog(entry) {
   if (entry.upstreamHost) parts.push(`-> ${entry.upstreamHost}`);
   if (entry.model) parts.push(`model=${entry.model}`);
   if (entry.stream !== undefined) parts.push(`stream=${entry.stream}`);
+  if (entry.webSearch) parts.push('websearch=on');
+  if (entry.reasoningFilled) parts.push(`reasoning_filled=${entry.reasoningFilled}`);
   parts.push(`status=${entry.status}`, `${entry.durationMs}ms`, entry.outcome);
   if (entry.error) parts.push(`error=${entry.error}`);
   return parts.join(' ');
@@ -548,11 +620,26 @@ async function handleRequest(config, req, res, log) {
         if (typeof parsed.model === 'string') logEntry.model = parsed.model;
         if (method === 'POST') logEntry.stream = parsed.stream === true;
       }
-      if (config.upstreamModel && method === 'POST' && parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const isObject = method === 'POST' && parsed && typeof parsed === 'object' && !Array.isArray(parsed);
+      let changed = false;
+      if (config.upstreamModel && isObject) {
         parsed.model = config.upstreamModel;
         logEntry.model = config.upstreamModel;
-        outgoingBody = Buffer.from(JSON.stringify(parsed));
+        changed = true;
       }
+      if (config.upstreamWebSearch && isObject && pathname === '/v1/chat/completions') {
+        addWebSearch(parsed);
+        logEntry.webSearch = true;
+        changed = true;
+      }
+      if (isObject && pathname === '/v1/chat/completions' && isDeepSeekUpstream(config.upstreamBaseUrl)) {
+        const filled = fillMissingReasoning(parsed);
+        if (filled > 0) {
+          logEntry.reasoningFilled = filled;
+          changed = true;
+        }
+      }
+      if (changed) outgoingBody = Buffer.from(JSON.stringify(parsed));
     } catch {
       sendError(res, 400, 'Request body is not valid JSON', 'invalid_request_error');
       return;
@@ -609,7 +696,7 @@ async function main() {
   const port = typeof address === 'object' && address ? address.port : config.port;
   const upstreamConfigured = Boolean(config.upstreamBaseUrl && config.upstreamApiKey);
   console.log(
-    `[api-proxy] listening on http://${formatHostForUrl(config.host)}:${port} (upstream configured: ${upstreamConfigured ? 'yes' : 'no'})`,
+    `[api-proxy] listening on http://${formatHostForUrl(config.host)}:${port} (upstream configured: ${upstreamConfigured ? 'yes' : 'no'}, web search: ${config.upstreamWebSearch ? 'on' : 'off'})`,
   );
 
   let closing = false;

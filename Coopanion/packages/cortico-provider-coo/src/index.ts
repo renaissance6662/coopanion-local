@@ -51,6 +51,8 @@ const tiers = (t: CooText['tiers']): ReasoningTier[] => [
 export interface CooOptions {
   /** Unset: the listed service's own protocol, Responses for any other URL. */
   protocol?: Protocol;
+  /** Only this exact remote HTTP base URL has been accepted, including its port and path. */
+  confirmedHttpUrl?: string;
 }
 
 const cooOptions = (entry: LLMProviderEntry): CooOptions => (entry.options ?? {}) as CooOptions;
@@ -82,9 +84,15 @@ function optionsGroup(name: string, t: CooText): ConfigGroup {
   };
 }
 
+/** Apply the same consent check to drafts and persisted entries loaded without validation. */
+function httpBlocked(entry: LLMProviderEntry): boolean {
+  return plainRemote(entry.baseUrl) && cooOptions(entry).confirmedHttpUrl !== entry.baseUrl;
+}
+
 function normalize(entry: LLMProviderEntry): LLMProviderEntry {
   const options: Record<string, unknown> = { ...entry.options };
   if (options.protocol === '') delete options.protocol;
+  if (!plainRemote(entry.baseUrl) || options.confirmedHttpUrl !== entry.baseUrl) delete options.confirmedHttpUrl;
   return { ...entry, options };
 }
 
@@ -117,13 +125,13 @@ export const COO = {
     const { protocol } = cooOptions(entry);
     if (protocol !== undefined && !PROTOCOLS.includes(protocol))
       throw new Error(cooText(language).badProtocol(PROTOCOLS.join(' / ')));
-    if (plainRemote(entry.baseUrl)) throw new Error(cooText(language).httpRemote);
+    if (httpBlocked(entry)) throw new Error(cooText(language).httpRemote);
   },
   accepts: (entry, _spec, mime) => takes(entry, mime),
   prices: (entry, _request, at) => vendorPrices(vendorOf(entry.baseUrl)?.id, at.startedAt),
   contextOverflow,
   create(name: string, entry: LLMProviderEntry, host): ProviderInstance {
-    if (plainRemote(entry.baseUrl)) {
+    if (httpBlocked(entry)) {
       // an endpoint saved before the rule stays listed; each request fails before anything is sent
       const client = new VendorResponses({ baseUrl: entry.baseUrl, log: host.log }, {});
       client.respond = () => Promise.reject(new Error(cooText('en').httpRemote));
@@ -183,7 +191,9 @@ export const COO = {
     }
     const effort = (model: string) => (located ? effortOf(located.vendor, located.site, model) : undefined);
     const headers: Record<string, string> = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
-    const catalog = new ModelCatalog(() => ({ baseUrl: entry.baseUrl, headers }));
+    // Model discovery carries the same credentials as inference. No redirect target inherits consent.
+    const catalog = new ModelCatalog(() => ({ baseUrl: entry.baseUrl, headers }),
+      (url, init) => fetch(url, { ...init, redirect: 'error' }));
     return {
       listModels: async () => withStated(await catalog.list()),
       contextWindow: (model) => stated(model) ?? catalog.contextWindow(model),

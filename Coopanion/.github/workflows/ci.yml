@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - run: corepack enable
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node node_modules/electron/install.js
+      - run: pnpm run build:cortico
+      - run: pnpm run typecheck
+      - run: pnpm run typecheck:web
+      - run: pnpm run test
+      - run: pnpm run typecheck:worlds
+      - run: pnpm run test:worlds
+      # the one end-to-end file that needs no input method installed; it presses keys and writes the runner's clipboard
+      - if: runner.os == 'Windows'
+        run: pnpm run test:cua-e2e tests/cua/e2e/paste.test.ts
+        working-directory: packages/cortico-world-desktop-pet

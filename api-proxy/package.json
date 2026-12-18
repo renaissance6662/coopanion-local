@@ -1,0 +1,14 @@
+{
+  "name": "coopanion-api-proxy",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local loopback-only OpenAI-compatible reverse proxy for Coopanion (zero dependencies, Node 22+)",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

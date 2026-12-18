@@ -1,0 +1,11 @@
+{
+  "port": 8787,
+  "host": "127.0.0.1",
+  "upstreamBaseUrl": "https://api.deepseek.com",
+  "upstreamApiKey": "sk-REPLACE_WITH_YOUR_KEY",
+  "upstreamModel": "deepseek-chat",
+  "localToken": "",
+  "requestTimeoutMs": 30000,
+  "upstreamTimeoutMs": 120000,
+  "maxBodyBytes": 67108864
+}

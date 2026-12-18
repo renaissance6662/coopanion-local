@@ -1,0 +1,11 @@
+.cache/
+.tools/
+.tmp/
+dist/
+node_modules/
+Coopanion/build/
+Coopanion/dist/
+Coopanion/scratch/
+api-proxy/config.json
+*.log
+.DS_Store

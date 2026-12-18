@@ -345,7 +345,24 @@ function readRequestBody(req, { maxBytes, timeoutMs }) {
   });
 }
 
-function forwardRequest(config, req, res, incomingUrl, body) {
+/**
+ * One line per finished request: time, method, path, upstream host, model, stream flag, status,
+ * duration and outcome. Never includes headers, keys or request/response bodies.
+ */
+export function formatRequestLog(entry) {
+  const parts = [
+    `[api-proxy] ${new Date(entry.startedAt).toLocaleString('sv-SE')}`,
+    `${entry.method} ${entry.path}`,
+  ];
+  if (entry.upstreamHost) parts.push(`-> ${entry.upstreamHost}`);
+  if (entry.model) parts.push(`model=${entry.model}`);
+  if (entry.stream !== undefined) parts.push(`stream=${entry.stream}`);
+  parts.push(`status=${entry.status}`, `${entry.durationMs}ms`, entry.outcome);
+  if (entry.error) parts.push(`error=${entry.error}`);
+  return parts.join(' ');
+}
+
+function forwardRequest(config, req, res, incomingUrl, body, logEntry) {
   let target;
   try {
     target = resolveUpstreamUrl(config.upstreamBaseUrl, `${incomingUrl.pathname}${incomingUrl.search}`);
@@ -353,6 +370,7 @@ function forwardRequest(config, req, res, incomingUrl, body) {
     sendError(res, 500, `Cannot build upstream URL: ${err.message}`, 'configuration_error');
     return;
   }
+  logEntry.upstreamHost = target.host;
 
   const headers = buildUpstreamHeaders(req.headers, body, req.method, config);
   const transport = target.protocol === 'https:' ? https : http;
@@ -424,6 +442,7 @@ function forwardRequest(config, req, res, incomingUrl, body) {
   });
 
   upstreamReq.on('error', (err) => {
+    logEntry.error = timedOut ? 'UPSTREAM_TIMEOUT' : (err && err.code) || 'UPSTREAM_ERROR';
     if (clientGone || res.destroyed) return;
     if (res.headersSent) {
       res.destroy();
@@ -440,7 +459,16 @@ function forwardRequest(config, req, res, incomingUrl, body) {
   upstreamReq.end(body);
 }
 
-async function handleRequest(config, req, res) {
+async function handleRequest(config, req, res, log) {
+  const logEntry = { startedAt: Date.now(), method: (req.method || 'GET').toUpperCase(), path: '' };
+  res.once('close', () => {
+    if (logEntry.path === '/health') return;
+    logEntry.status = res.statusCode;
+    logEntry.durationMs = Date.now() - logEntry.startedAt;
+    logEntry.outcome = res.writableFinished ? 'ok' : 'aborted';
+    log(formatRequestLog(logEntry));
+  });
+
   let incomingUrl;
   try {
     incomingUrl = new URL(req.url || '/', 'http://proxy.invalid');
@@ -451,6 +479,7 @@ async function handleRequest(config, req, res) {
 
   const pathname = incomingUrl.pathname;
   const method = (req.method || 'GET').toUpperCase();
+  logEntry.path = pathname;
 
   if (pathname === '/health') {
     if (method !== 'GET' && method !== 'HEAD') {
@@ -515,8 +544,13 @@ async function handleRequest(config, req, res) {
   if (expectsJson && body.length > 0) {
     try {
       const parsed = JSON.parse(body.toString('utf8').replace(/^\uFEFF/, ''));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        if (typeof parsed.model === 'string') logEntry.model = parsed.model;
+        if (method === 'POST') logEntry.stream = parsed.stream === true;
+      }
       if (config.upstreamModel && method === 'POST' && parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         parsed.model = config.upstreamModel;
+        logEntry.model = config.upstreamModel;
         outgoingBody = Buffer.from(JSON.stringify(parsed));
       }
     } catch {
@@ -525,17 +559,18 @@ async function handleRequest(config, req, res) {
     }
   }
 
-  forwardRequest(config, req, res, incomingUrl, outgoingBody);
+  forwardRequest(config, req, res, incomingUrl, outgoingBody, logEntry);
 }
 
 /**
  * Create (but do not start) the proxy HTTP server.
  * `rawConfig` is normalized and validated; non-loopback hosts throw.
+ * `log` receives one formatted line per finished request (see formatRequestLog); default: no logging.
  */
-export function createProxyServer(rawConfig = {}) {
+export function createProxyServer(rawConfig = {}, { log = () => {} } = {}) {
   const config = normalizeConfig(rawConfig);
   const server = http.createServer((req, res) => {
-    handleRequest(config, req, res).catch(() => {
+    handleRequest(config, req, res, log).catch(() => {
       if (!res.headersSent) {
         sendError(res, 500, 'Internal proxy error', 'server_error');
       } else if (!res.writableEnded) {
@@ -562,7 +597,7 @@ async function main() {
     process.exit(1);
   }
 
-  const server = createProxyServer(config);
+  const server = createProxyServer(config, { log: (line) => console.log(line) });
   server.on('error', (err) => {
     const code = err && err.code ? ` (${err.code})` : '';
     console.error(`[api-proxy] Server error${code}: ${err && err.message ? err.message : err}`);

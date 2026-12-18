@@ -45,8 +45,8 @@ async function startMock(handler) {
   };
 }
 
-async function startProxy(config = {}) {
-  const server = createProxyServer({ port: 0, host: '127.0.0.1', ...config });
+async function startProxy(config = {}, options = {}) {
+  const server = createProxyServer({ port: 0, host: '127.0.0.1', ...config }, options);
   const address = await listen(server);
   return {
     server,
@@ -721,4 +721,41 @@ test('localToken: when set, /v1 requires Authorization: Bearer <localToken>; hea
   const health = await request(`${proxy.url}/health`);
   assert.equal(health.status, 200);
   assert.deepEqual(JSON.parse(health.body), { ok: true, upstreamConfigured: true });
+});
+
+test('request log: one line per request with model, stream, status and duration; never keys or content', async (t) => {
+  const mock = await startMock(async (req, res) => {
+    await collectBody(req);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content: 'secret-reply-text' } }] }));
+  });
+  t.after(() => mock.close());
+  const lines = [];
+  const proxy = await startProxy(
+    { upstreamBaseUrl: mock.url, upstreamApiKey: 'sk-upstream-secret-value', upstreamModel: 'upstream-model' },
+    { log: (line) => lines.push(line) },
+  );
+  t.after(() => proxy.close());
+
+  await request(`${proxy.url}/health`);
+  await request(`${proxy.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer client-token-value' },
+    body: JSON.stringify({ model: 'local-model', stream: false, messages: [{ role: 'user', content: 'secret-user-text' }] }),
+  });
+  await request(`${proxy.url}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{not json',
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(lines.length, 2, '/health is not logged; each /v1 request logs once');
+  assert.match(lines[0], /POST \/v1\/chat\/completions -> 127\.0\.0\.1:\d+ model=upstream-model stream=false status=200 \d+ms ok/);
+  assert.match(lines[1], /POST \/v1\/chat\/completions status=400 \d+ms ok/);
+  for (const line of lines) {
+    for (const secret of ['sk-upstream-secret-value', 'client-token-value', 'secret-user-text', 'secret-reply-text']) {
+      assert.ok(!line.includes(secret), `log line must not contain ${secret}`);
+    }
+  }
 });

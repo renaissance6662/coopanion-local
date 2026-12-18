@@ -105,6 +105,12 @@ UPSTREAM_BASE_URL="https://api.deepseek.com" UPSTREAM_API_KEY="sk-..." LOCAL_API
 [api-proxy] listening on http://127.0.0.1:8787 (upstream configured: yes)
 ```
 
+之后每个 `/v1/*` 请求结束时打印一行（`/health` 不打印）：
+```
+[api-proxy] 2026-12-18 14:36:12 POST /v1/chat/completions -> api.deepseek.com model=deepseek-chat stream=true status=200 738ms ok
+```
+字段依次为：开始时间、方法与路径、上游主机、实际发给上游的模型、是否流式、返回给 Coopanion 的状态码、耗时、结果（`ok` 为完整返回，`aborted` 为连接中途断开）。上游连接失败时追加 `error=<错误码>`。请求在转发前就被拒绝（如 400、401、413）时没有上游主机和模型字段。
+
 健康检查：
 
 ```bash
@@ -138,6 +144,6 @@ npm test
 
 - 上游 API Key 只保存在本机 `api-proxy/config.json`（或启动时的环境变量）里。`config.json` 已被 `.gitignore` 忽略，**不要提交到版本库，也不要发给别人**。
 - 代理由设计只监听 `127.0.0.1`，不会对局域网或公网开放。
-- 代理不记录 Authorization、API Key 或对话内容；如需排查问题，只在本地临时查看日志或抓包。
+- 请求日志只包含上面列出的字段，不记录请求头（含 Authorization）、API Key、对话内容或模型回复。
 - 若担心本机其它程序调用代理消耗额度，可在 `config.json` 里设置 `localToken`，并在 Coopanion 的 API Key 中填入同一个 token。
 - 上游地址只支持 `http:` / `https:`，且不允许在 URL 里内嵌用户名密码，请用 `upstreamApiKey` 携带密钥。
